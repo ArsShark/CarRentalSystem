@@ -37,7 +37,7 @@ class DatabaseSeeder extends Seeder
             ['name' => 'Детское кресло', 'price' => 5.00],
             ['name' => 'GPS-навигатор', 'price' => 8.00],
             ['name' => 'Полная страховка', 'price' => 15.00],
-            ['name' => 'Дополнительные помошники', 'price' => 10.00],
+            ['name' => 'Дополнительные помощники', 'price' => 10.00],
         ])->map(fn (array $item) => Service::create($item));
 
         $scenario = [
