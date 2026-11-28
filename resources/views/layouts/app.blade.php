@@ -15,6 +15,7 @@
                     {{ config('app.name') }}
                 </a>
                 <a href="{{ route('cars.index') }}" class="text-sm hover:underline">Каталог</a>
+                <a href="{{ route('clients.index') }}" class="text-sm hover:underline">Клиенты</a>
                 <div class="hidden items-center gap-4 sm:flex">
                     @auth
                         <span class="text-sm text-gray-500">
