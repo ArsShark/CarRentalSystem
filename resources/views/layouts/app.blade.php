@@ -14,7 +14,7 @@
                 <a href="{{ route('home') }}" class="text-xl font-bold text-indigo-600">
                     {{ config('app.name') }}
                 </a>
-
+                <a href="{{ route('cars.index') }}" class="text-sm hover:underline">Каталог</a>
                 <div class="hidden items-center gap-4 sm:flex">
                     @auth
                         <span class="text-sm text-gray-500">
@@ -55,6 +55,11 @@
             <div class="mb-4 rounded border border-green-300 bg-green-100 px-4 py-3 text-green-800">
                 {{ session('success') }}
             </div>
+        @endif
+        @if (session('error'))
+            <div class="mb-4 rounded border border-red-300 bg-red-100 px-4 py-3 text-red-800">
+                {{ session('error') }}
+             </div>
         @endif
 
         @yield('content')

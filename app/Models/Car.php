@@ -29,4 +29,14 @@ class Car extends Model
     {
         return $this->hasMany(Rental::class);
     }
+
+    public static function statusLabel(string $status): string
+    {
+    return match ($status) {
+        'available' => 'Доступен',
+        'rented' => 'В аренде',
+        'maintenance' => 'На обслуживании',
+        default => $status,
+        };
+    }
 }

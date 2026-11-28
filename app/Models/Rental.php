@@ -53,4 +53,15 @@ class Rental extends Model
     {
         return $this->belongsToMany(Service::class, 'rental_service')->withPivot('price');
     }
+
+    public static function statusLabel(string $status): string
+    {
+    return match ($status) {
+        'reserved' => 'Бронь',
+        'active' => 'Активна',
+        'completed' => 'Завершена',
+        'cancelled' => 'Отменена',
+        default => $status,
+        };
+    }
 }
