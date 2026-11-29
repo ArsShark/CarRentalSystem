@@ -7,6 +7,21 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+/**
+ * @property int $id
+ * @property int $car_id
+ * @property int $client_id
+ * @property int|null $user_id
+ * @property \Illuminate\Support\Carbon $start_date
+ * @property \Illuminate\Support\Carbon $end_date
+ * @property string $total_cost
+ * @property string $status
+ * @property-read \App\Models\Car $car
+ * @property-read \App\Models\Client $client
+ * @property-read \App\Models\User|null $user
+ * @property-read \App\Models\Contract|null $contract
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Service> $services
+ */
 
 class Rental extends Model
 {
