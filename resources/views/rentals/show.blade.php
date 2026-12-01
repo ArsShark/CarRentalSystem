@@ -35,8 +35,11 @@
 <h2 class="mb-2 mt-6 text-lg font-bold">Договор</h2>
 <pre class="whitespace-pre-wrap rounded bg-white p-4 text-sm shadow">{{ $rental->contract->terms }}</pre>
 <p class="mt-2 text-sm text-gray-500">
-    Подпись: {{ $rental->contract->signed_at ? 'подписан ' . $rental->contract->signed_at->format('d.m.Y H:i') : 'не подписан' }}
-    (загрузку скана добавим в партии 7)
+   @if ($rental->contract)
+    <a href="{{ route('contracts.show', $rental->contract) }}"
+       class="mt-2 inline-block text-sm text-indigo-600 underline">Договор целиком</a>
+    @include('contracts._signature', ['contract' => $rental->contract])
+    @endif
 </p>
 
 <div class="mt-6 flex flex-wrap gap-3">

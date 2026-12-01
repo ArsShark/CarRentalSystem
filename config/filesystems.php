@@ -47,6 +47,14 @@ return [
             'report' => false,
         ],
 
+        's3-fake' => [
+            'driver' => 'local',
+            'root' => storage_path('app/s3-fake'),
+            'url' => env('APP_URL') . '/s3-fake',
+            'visibility' => 'public',
+            'throw' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

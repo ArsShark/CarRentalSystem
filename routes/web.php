@@ -6,10 +6,12 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\CarController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\RentalController;
+use App\Http\Controllers\ContractController;
 
 Route::view('/', 'welcome')->name('home');
 Route::resource('cars', CarController::class);
 Route::resource('clients', ClientController::class)->middleware('auth');
+Route::resource('contracts', ContractController::class)->only(['show', 'edit', 'update']);
 
 Route::middleware('guest')->group(function () {
     Route::get('register', [RegisteredUserController::class, 'create'])->name('register');
