@@ -18,8 +18,8 @@ class RentalService
         return Rental::query()
             ->where('car_id', $carId)
             ->whereIn('status', ['reserved', 'active'])
-            ->where('start_date', '<=', $endDate)
-            ->where('end_date', '>=', $startDate)
+            ->whereDate('start_date', '<=', $endDate)
+            ->whereDate('end_date', '>=', $startDate)
             ->when($ignoreRentalId, fn ($query) => $query->where('id', '!=', $ignoreRentalId))
             ->get();
     }
