@@ -6,37 +6,22 @@ use App\Models\Car;
 use App\Models\Rental;
 use App\Models\Service;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class RentalService
 {
-    public function isAvailable(Car $car, string $start, string $end, ?int $ignoreRentalId = null): bool
+    public function conflictsFor(int $carId, string $startDate, string $endDate, ?int $ignoreRentalId = null): Collection
     {
-        return ! $car->rentals()
+        return Rental::query()
+            ->where('car_id', $carId)
             ->whereIn('status', ['reserved', 'active'])
-            ->when($ignoreRentalId, fn ($query) => $query->whereKeyNot($ignoreRentalId))
-            ->whereDate('start_date', '<=', $end)
-            ->whereDate('end_date', '>=', $start)
-            ->exists();
-    }
-
-    public function calculateCost(Car $car, string $start, string $end, array $serviceIds = []): array
-    {
-        $days = (int) Carbon::parse($start)->diffInDays(Carbon::parse($end)) + 1;
-        $services = Service::whereIn('id', $serviceIds)->get();
-
-        $base = round($days * (float) $car->price_per_day, 2);
-        $servicesTotal = round($services->sum('price'), 2);
-
-        return [
-            'days' => $days,
-            'base' => $base,
-            'services_total' => $servicesTotal,
-            'total' => round($base + $servicesTotal, 2),
-            'services' => $services,
-        ];
+            ->where('start_date', '<=', $endDate)
+            ->where('end_date', '>=', $startDate)
+            ->when($ignoreRentalId, fn ($query) => $query->where('id', '!=', $ignoreRentalId))
+            ->get();
     }
 
     public function create(array $data, User $user): Rental
@@ -44,13 +29,11 @@ class RentalService
         return DB::transaction(function () use ($data, $user) {
             $car = Car::findOrFail($data['car_id']);
 
-            if (! $this->isAvailable($car, $data['start_date'], $data['end_date'])) {
-                throw ValidationException::withMessages([
-                    'start_date' => 'Автомобиль занят в выбранные даты.',
-                ]);
-            }
+            $this->assertAvailable($car->id, $data['start_date'], $data['end_date']);
 
-            $cost = $this->calculateCost($car, $data['start_date'], $data['end_date'], $data['services'] ?? []);
+            [$days, $base, $servicesSum, $total] = $this->calculate(
+                $car, $data['start_date'], $data['end_date'], $data['services'] ?? []
+            );
 
             $rental = Rental::create([
                 'car_id' => $car->id,
@@ -58,16 +41,14 @@ class RentalService
                 'user_id' => $user->id,
                 'start_date' => $data['start_date'],
                 'end_date' => $data['end_date'],
-                'total_cost' => $cost['total'],
+                'total_cost' => $total,
                 'status' => 'reserved',
             ]);
 
-            $rental->services()->attach(
-                $cost['services']->mapWithKeys(fn (Service $s) => [$s->id => ['price' => $s->price]])->all()
-            );
+            $this->syncServices($rental, $data['services'] ?? []);
 
             $rental->contract()->create([
-                'terms' => $this->buildTerms($rental, $car, $cost),
+                'terms' => $this->buildTerms($rental, $car, $days, $base, $servicesSum, $total),
             ]);
 
             return $rental;
@@ -76,34 +57,34 @@ class RentalService
 
     public function updateDetails(Rental $rental, array $data): Rental
     {
-        if ($rental->status !== 'reserved') {
-            throw ValidationException::withMessages([
-                'status' => 'Редактировать даты и услуги можно только у брони.',
-            ]);
-        }
-
         return DB::transaction(function () use ($rental, $data) {
-            $car = $rental->car;
-
-            if (! $this->isAvailable($car, $data['start_date'], $data['end_date'], $rental->id)) {
+            if ($rental->status !== 'reserved') {
                 throw ValidationException::withMessages([
-                    'start_date' => 'Автомобиль занят в выбранные даты.',
+                    'status' => 'Редактировать можно только бронь.',
                 ]);
             }
 
-            $cost = $this->calculateCost($car, $data['start_date'], $data['end_date'], $data['services'] ?? []);
+            $car = Car::findOrFail($data['car_id']);
 
-            $rental->update([
-                'start_date' => $data['start_date'],
-                'end_date' => $data['end_date'],
-                'total_cost' => $cost['total'],
-            ]);
+            $this->assertAvailable($car->id, $data['start_date'], $data['end_date'], $rental->id);
 
-            $rental->services()->sync(
-                $cost['services']->mapWithKeys(fn (Service $s) => [$s->id => ['price' => $s->price]])->all()
+            [$days, $base, $servicesSum, $total] = $this->calculate(
+                $car, $data['start_date'], $data['end_date'], $data['services'] ?? []
             );
 
-            $rental->contract->update(['terms' => $this->buildTerms($rental, $car, $cost)]);
+            $rental->update([
+                'car_id' => $car->id,
+                'client_id' => $data['client_id'],
+                'start_date' => $data['start_date'],
+                'end_date' => $data['end_date'],
+                'total_cost' => $total,
+            ]);
+
+            $this->syncServices($rental, $data['services'] ?? []);
+
+            $rental->contract?->update([
+                'terms' => $this->buildTerms($rental, $car, $days, $base, $servicesSum, $total),
+            ]);
 
             return $rental;
         });
@@ -111,57 +92,81 @@ class RentalService
 
     public function changeStatus(Rental $rental, string $status): Rental
     {
-        $allowed = [
-            'reserved' => ['active', 'cancelled'],
-            'active' => ['completed', 'cancelled'],
-            'completed' => [],
-            'cancelled' => [],
-        ];
-
-        if (! in_array($status, $allowed[$rental->status], true)) {
-            throw ValidationException::withMessages([
-                'status' => "Недопустимый переход: {$rental->status} → {$status}.",
-            ]);
-        }
-
-        if ($status === 'active' && $rental->car->status === 'maintenance') {
-            throw ValidationException::withMessages([
-                'status' => 'Автомобиль на обслуживании — выдать его нельзя.',
-            ]);
-        }
-
         return DB::transaction(function () use ($rental, $status) {
+            $allowed = [
+                'reserved' => ['active', 'cancelled'],
+                'active' => ['completed', 'cancelled'],
+                'completed' => [],
+                'cancelled' => [],
+            ];
+
+            if (! in_array($status, $allowed[$rental->status], true)) {
+                throw ValidationException::withMessages([
+                    'status' => "Переход {$rental->status} → {$status} запрещён.",
+                ]);
+            }
+
+            $car = $rental->car;
+
+            if ($status === 'active' && $car->status !== 'available') {
+                throw ValidationException::withMessages([
+                    'status' => 'Автомобиль сейчас недоступен (обслуживание или другая аренда).',
+                ]);
+            }
+
             $rental->update(['status' => $status]);
-            $this->syncCarStatus($rental);
+
+            if ($status === 'active') {
+                $car->update(['status' => 'rented']);
+            } elseif (in_array($status, ['completed', 'cancelled'], true)) {
+                $car->update(['status' => 'available']);
+            }
 
             return $rental;
         });
     }
 
-    private function syncCarStatus(Rental $rental): void
+    private function assertAvailable(int $carId, string $start, string $end, ?int $ignoreId = null): void
     {
-        $car = $rental->car;
-
-        if ($car->status === 'maintenance') {
-            return;
+        if ($this->conflictsFor($carId, $start, $end, $ignoreId)->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'car_id' => 'Автомобиль занят в выбранные даты (пересечение с другой арендой).',
+            ]);
         }
-
-        $hasActive = $car->rentals()->where('status', 'active')->exists();
-
-        $car->update(['status' => $hasActive ? 'rented' : 'available']);
     }
 
-    private function buildTerms(Rental $rental, Car $car, array $cost): string
+    private function calculate(Car $car, string $start, string $end, array $serviceIds): array
     {
-        $servicesLine = $cost['services']->isEmpty()
-            ? 'без дополнительных услуг'
-            : $cost['services']->pluck('name')->implode(', ');
+        $days = (int) Carbon::parse($start)->diffInDays(Carbon::parse($end)) + 1;
+        $base = $days * (float) $car->price_per_day;
+        $servicesSum = (float) Service::whereIn('id', $serviceIds)->sum('price');
+
+        return [$days, $base, $servicesSum, $base + $servicesSum];
+    }
+
+    private function syncServices(Rental $rental, array $serviceIds): void
+    {
+        $payload = Service::whereIn('id', $serviceIds)->get()
+            ->mapWithKeys(fn (Service $service) => [$service->id => ['price' => $service->price]])
+            ->all();
+
+        $rental->services()->sync($payload);
+        $rental->load('services');
+    }
+
+    private function buildTerms(Rental $rental, Car $car, int $days, float $base, float $servicesSum, float $total): string
+    {
+        $names = $rental->services->pluck('name')->implode(', ') ?: 'без дополнительных услуг';
+        $start = $rental->start_date->format('d.m.Y');
+        $end = $rental->end_date->format('d.m.Y');
 
         return "Договор аренды №{$rental->id}\n"
             . "Автомобиль: {$car->brand} {$car->model}\n"
-            . "Срок: {$rental->start_date->format('d.m.Y')} — {$rental->end_date->format('d.m.Y')} ({$cost['days']} дн.)\n"
-            . "Услуги: {$servicesLine}\n"
-            . "Стоимость: {$cost['total']} руб. (база {$cost['base']} + услуги {$cost['services_total']})\n"
-            . "Условия: возврат с полным баком, без курения, пробег без ограничений.";
+            . "Срок: {$start} — {$end} ({$days} дн.)\n"
+            . "Услуги: {$names}\n"
+            . 'Стоимость: ' . number_format($total, 2, '.', '') . ' руб. (база '
+            . number_format($base, 2, '.', '') . ' + услуги '
+            . number_format($servicesSum, 2, '.', '') . ")\n"
+            . 'Условия: возврат с полным баком, без курения, пробег без ограничений.';
     }
 }

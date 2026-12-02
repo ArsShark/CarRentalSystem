@@ -17,6 +17,12 @@
                 <a href="{{ route('cars.index') }}" class="text-sm hover:underline">Каталог</a>
                 <a href="{{ route('clients.index') }}" class="text-sm hover:underline">Клиенты</a>
                 <a href="{{ route('rentals.index') }}" class="text-sm hover:underline">Аренды</a>
+                @can('viewAny', App\Models\Rental::class)
+                <a href="{{ route('dashboard') }}" class="text-sm hover:underline">Дашборд</a>
+                @endcan
+                @can('viewAny', App\Models\Service::class)
+                <a href="{{ route('services.index') }}" class="text-sm hover:underline">Услуги</a>
+                @endcan
                 <div class="hidden items-center gap-4 sm:flex">
                     @auth
                         <span class="text-sm text-gray-500">

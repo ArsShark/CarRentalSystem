@@ -39,6 +39,43 @@
     </div>
 </div>
 
+    <div x-data="availabilityChecker()" class="rounded-lg border border-gray-200 p-4">
+    <x-button type="button" @click="check()">Проверить доступность</x-button>
+
+    <template x-if="message">
+        <p class="mt-2 text-sm font-medium" :class="available ? 'text-green-700' : 'text-red-700'" x-text="message"></p>
+    </template>
+
+    <template x-for="conflict in conflicts" :key="conflict.id">
+        <p class="mt-1 text-sm text-red-600"
+           x-text="`Пересечение с арендой №${conflict.id}: ${conflict.dates} (${conflict.status})`"></p>
+    </template>
+    </div>
+
+    <script>
+        function availabilityChecker() {
+            return {
+                available: null,
+                message: '',
+                conflicts: [],
+                async check() {
+                    const params = new URLSearchParams({
+                        car_id: document.querySelector('[name="car_id"]').value,
+                        start_date: document.querySelector('[name="start_date"]').value,
+                        end_date: document.querySelector('[name="end_date"]').value,
+                    });
+
+                    const { data } = await window.axios.get(`{{ route('availability') }}?${params}`);
+
+                    this.available = data.available;
+                    this.conflicts = data.conflicts;
+                    this.message = data.available
+                        ? 'Автомобиль свободен в выбранные даты.'
+                        : 'Автомобиль занят в эти даты:';
+                },
+            };
+        }
+    </script>
 <div>
     <x-label>Дополнительные услуги</x-label>
     <div class="mt-1 space-y-1">

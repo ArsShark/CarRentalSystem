@@ -10,10 +10,13 @@ use App\Services\RentalService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
+use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
-class RentalController extends Controller
+class RentalController extends Controller implements HasMiddleware
 {
     use AuthorizesRequests;
 
@@ -21,8 +24,15 @@ class RentalController extends Controller
     {
     }
 
+    public static function middleware(): array
+    {
+        return [new Middleware('auth')];
+    }
+
     public function index(Request $request): View
     {
+        $this->authorize('viewAny', Rental::class);
+
         $status = $request->input('status');
 
         $rentals = Rental::query()
@@ -66,24 +76,24 @@ class RentalController extends Controller
         return view('rentals.show', compact('rental'));
     }
 
-   public function edit(Rental $rental): View|RedirectResponse
-{
-    $this->authorize('update', $rental);
+    public function edit(Rental $rental): View|RedirectResponse
+    {
+        $this->authorize('update', $rental);
 
-    if ($rental->status !== 'reserved') {
-        return redirect()->route('rentals.show', $rental)
-            ->with('error', 'Редактировать можно только бронь.');
+        if ($rental->status !== 'reserved') {
+            return redirect()->route('rentals.show', $rental)
+                ->with('error', 'Редактировать можно только бронь.');
+        }
+
+        return view('rentals.edit', [
+            'rental' => $rental,
+            'cars' => Car::orderBy('brand')->get(),
+            'clients' => Client::orderBy('full_name')->get(),
+            'services' => Service::orderBy('name')->get(),
+        ]);
     }
 
-    return view('rentals.edit', [
-        'rental' => $rental,
-        'cars' => Car::orderBy('brand')->get(),
-        'clients' => Client::orderBy('full_name')->get(),
-        'services' => Service::orderBy('name')->get(),
-    ]);
-}
-
-    public function update(Request $request, Rental $rental): RedirectResponse
+        public function update(Request $request, Rental $rental): RedirectResponse
     {
         $this->authorize('update', $rental);
 
@@ -93,7 +103,6 @@ class RentalController extends Controller
 
         return redirect()->route('rentals.show', $rental)->with('success', 'Аренда обновлена.');
     }
-
     public function updateStatus(Request $request, Rental $rental): RedirectResponse
     {
         $data = $request->validate(['status' => ['required', Rule::in(Rental::STATUSES)]]);
@@ -112,6 +121,10 @@ class RentalController extends Controller
     public function destroy(Rental $rental): RedirectResponse
     {
         $this->authorize('delete', $rental);
+
+        if ($rental->contract?->signature_path) {
+            Storage::disk('s3-fake')->delete($rental->contract->signature_path);
+        }
 
         $rental->delete();
 
